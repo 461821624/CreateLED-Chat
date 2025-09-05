@@ -5,24 +5,26 @@ export default defineNuxtConfig({
   devtools: { enabled: true },
   devServer: {
     port: 3288,
+    host: "0.0.0.0",
   },
   modules: [
     "@nuxt/eslint",
     "@nuxt/image",
     "@nuxt/scripts",
     "@nuxt/ui",
+    "@nuxtjs/supabase",
   ],
   css: ["~/assets/css/global.css"],
   vite: {
     plugins: [tailwindcss()],
   },
-  // Netlify 部署配置
+  // Vercel 部署配置
   nitro: {
-    preset: "netlify",
-    // 预渲染路由配置
-    prerender: {
-      routes: ["/"]
-    }
+    preset: "vercel",
+    // 禁用预渲染以避免部署问题
+    // prerender: {
+    //   routes: ["/"]
+    // }
   },
   // 启用服务端渲染
   ssr: true,
