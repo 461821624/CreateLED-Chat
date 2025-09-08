@@ -76,7 +76,8 @@ import type { SubmitResult } from 'vue-element-plus-x/types/EditorSender'
 import EAttachments from './EChat/EAttachments.vue'
 import EBubble from './EChat/EBubble.vue'
 import EWelcome from './EChat/EWelcome.vue'
-
+const user = useSupabaseUser()
+console.log(user)
 const bubbleRef = ref()
 const showModal = ref(false)
 const modalContent = ref({

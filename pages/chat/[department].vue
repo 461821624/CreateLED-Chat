@@ -38,6 +38,27 @@ v-model="selectedPlatform" :items="aiPlatforms" option-attribute="label"
                 </div>
               </template>
             </ClientOnly>
+            <!-- 用户状态显示 -->
+            <div class="flex items-center gap-2">
+              <template v-if="user">
+                <UAvatar :alt="user.email" size="sm" :ui="{ root: 'bg-primary-500' }">
+                  {{ user.email?.charAt(0).toUpperCase() }}
+                </UAvatar>
+                <UDropdownMenu
+:items="items" :ui="{
+                  content: 'w-48'
+                }">
+                  <UButton
+variant="ghost" size="sm" :label="user.email" trailing-icon="i-heroicons-chevron-down"
+                    class="max-w-32 truncate" />
+                </UDropdownMenu>
+              </template>
+              <template v-else>
+                <UButton variant="outline" size="sm" icon="i-heroicons-user" @click="$router.push('/login')">
+                  登录
+                </UButton>
+              </template>
+            </div>
             <UButton
 icon="i-heroicons-arrow-path" variant="outline" size="sm" :loading="isRefreshing"
               @click="refreshPage">
@@ -103,6 +124,7 @@ v-if="!proxyUrl && !isLoading && !selectedPlatform"
 
 <script setup lang="ts">
 
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import ChatWindow from '~/component/ChatWindow.vue'
 
@@ -112,7 +134,7 @@ defineOptions({
 })
 
 const router = useRouter()
-
+const route = useRoute()
 // 响应式数据
 const selectedPlatform = ref('custom')
 const isLoading = ref(false)
@@ -123,8 +145,65 @@ const errorMessage = ref('')
 const loadingProgress = ref(0)
 const currentTime = ref('')
 const iframeRef = useTemplateRef<HTMLIFrameElement>('iframeRef')
-
+  const user = useSupabaseUser()
 const iframeStatus = ref('等待加载')
+const items = ref<DropdownMenuItem[]>([])
+const supabase = useSupabaseClient()
+items.value = [
+  [
+    {
+      label: user.value?.email,
+      avatar: {
+        src: user.value?.user_metadata.avatar_url || ''
+      },
+      type: 'label'
+    }
+  ],
+  [
+    {
+      label: 'Logout',
+      icon: 'i-lucide-log-out',
+      kbds: ['shift', 'meta', 'q'],
+      onSelect: () => handleLogout()
+    }
+  ]
+]
+
+
+// 登出功能
+const handleLogout = async () => {
+  try {
+    // 彻底登出，清除所有会话
+    await supabase.auth.signOut({ scope: 'global' })
+    
+
+    
+    // 清除浏览器本地存储中的Supabase数据
+    if (import.meta.client) {
+      // 清除localStorage中的supabase相关数据
+      const keys = Object.keys(localStorage)
+      keys.forEach(key => {
+        if (key.startsWith('sb-') || key.includes('supabase')) {
+          localStorage.removeItem(key)
+        }
+      })
+      
+      // 清除sessionStorage中的supabase相关数据
+      const sessionKeys = Object.keys(sessionStorage)
+      sessionKeys.forEach(key => {
+        if (key.startsWith('sb-') || key.includes('supabase')) {
+          sessionStorage.removeItem(key)
+        }
+      })
+    }
+    
+    // 如果当前在自定义平台，切换到默认平台
+    await handlePlatformChange()
+    
+  } catch (error) {
+    console.error('登出失败:', error)
+  }
+}
 
 // AI平台数据
 const aiPlatforms = [
@@ -183,12 +262,21 @@ const handleGoBack = () => {
 
 const handlePlatformChange = async () => {
   if (!selectedPlatform.value) return
-  
+  if (selectedPlatform.value === 'custom' && !user.value) {
+    // 未登录用户选择自定义平台，重定向到登录页面
+    await navigateTo({
+      path: '/login',
+      query: {
+        redirect: route.fullPath,
+      }
+    })
+  }
   isLoadingPlatform.value = true
   hasError.value = false
   errorMessage.value = ''
   
   try {
+    
     await loadPlatform()
   } catch (error) {
     console.error('平台切换失败:', error)
@@ -269,8 +357,22 @@ const refreshPage = async () => {
 
 
 onMounted(() => {
+  // 确保只在客户端执行
+  if (import.meta.client) {
+    // 如果URL参数中指定了自定义平台但用户未登录，重定向到登录页
+    if (currentPlatformInfo.value?.value === 'custom' && !user.value) {
+      navigateTo({
+        path: '/login',
+        query: {
+          redirect: route.fullPath,
+          platform: 'custom'
+        }
+      })
+    }
+  }
   // 更新时间
   updateTime()
+
 })
 
 
