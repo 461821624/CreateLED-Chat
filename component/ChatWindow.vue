@@ -43,12 +43,31 @@ icon="i-lucide-paperclip" color="neutral" size="sm" variant="outline"
           </template>
         </ESender>
       </div>
+      <UModal
+v-model:open="showModal" :title="modalContent.key === 'delete' ? '删除聊天？' : '重命名聊天'" :description="modalContent.key === 'delete' ? '这会删除聊天记录' : '请输入新名称'"
+        :ui="{ footer: 'justify-end' }">
+        <template #body>
+          <div v-if="modalContent.key === 'delete'">
+            <p>这会删除 <span class="font-bold">"{{ modalContent.content.label }}"</span></p>
+          </div>
+          <div v-else>
+            <UInput v-model="modalContent.content.label" placeholder="请输入新名称" />
+          </div>
+        </template>
+        <template #footer>
+          <UButton label="取消" color="neutral" variant="outline" @click="showModal = false" />
+          <UButton
+v-if="modalContent.key === 'delete'" label="删除" color="error" variant="solid"
+            @click="deleteChat(modalContent.content)" />
+          <UButton v-else label="确定" color="primary" variant="solid" @click="renameChat(modalContent.content)" />
+        </template>
+      </UModal>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, nextTick, reactive, triggerRef } from 'vue'
+import { ref, onMounted, nextTick, reactive } from 'vue'
 import EConversations from './EChat/EConversations.vue'
 import ESender from './EChat/ESender.vue'
 
@@ -57,8 +76,13 @@ import type { SubmitResult } from 'vue-element-plus-x/types/EditorSender'
 import EAttachments from './EChat/EAttachments.vue'
 import EBubble from './EChat/EBubble.vue'
 import EWelcome from './EChat/EWelcome.vue'
-const bubbleRef = ref()
 
+const bubbleRef = ref()
+const showModal = ref(false)
+const modalContent = ref({
+  key: '',
+  content: {} as ConversationItem
+})
 // 欢迎标题
 const welcomeTitle = ref('欢迎使用 智能助手')
 // 写一个欢迎副标题文案
@@ -111,7 +135,61 @@ const chatHistory = ref<ConversationItem<{ id: string; label: string }>[]>([])
  * @param item 会话项
  */
 const handleMenuCommand = (command: ConversationMenuCommand, item: ConversationItem) => {
-  console.log(command, item)
+  modalContent.value = {
+    key: command as string,
+    content: item
+  }
+  if (command === 'delete') {
+   
+    showModal.value = true
+  } else if (command === 'rename') {
+    showModal.value = true
+  }
+}
+/**
+ * 删除聊天
+ * @param id 会话ID
+ * @param label 会话名称
+ */
+const deleteChat = async (item: ConversationItem) => {
+  const { success } = await $fetch('/api/conversations', {
+    method: 'DELETE',
+    query: {
+      id: item.id
+    }
+  })
+  showModal.value = false
+  if (success) {
+  
+    // 刷新会话列表
+    chatHistory.value = chatHistory.value.filter(item => item.id !== item.id)
+  }
+  
+}
+/**
+ * 重命名聊天
+ * @param item 会话项
+ */
+const renameChat = async (item: ConversationItem) => {
+  item.label = modalContent.value.content.label
+  const { success } = await $fetch('/api/conversations', {
+    method: 'PUT',
+    body: {
+      id: item.id,
+      label: item.label,
+    }
+  })
+  showModal.value = false
+  if (success) {
+ 
+    // 刷新会话列表
+    chatHistory.value = chatHistory.value.map(oldItem => {
+      if (oldItem.id === item.id) {
+        oldItem.label = item.label || ''
+      }
+      return oldItem
+    })
+  }
 }
 /**
  * 加载更多
@@ -268,7 +346,11 @@ const simulateReasoningStream = async (messageId: string, message: string, platf
               
             } else if (type === 'title') {
               // 发射标题更新事件给父组件
-              console.log('标题更新:', data)
+              chatHistory.value.forEach(item => {
+                if (item.id === currentChatId.value) {
+                  item.label = data.title
+                }
+              })
             }
     
             // 确保DOM更新后再滚动
@@ -355,15 +437,15 @@ const getCurrentChatMessages = async (conversation_id:string) => {
   if (res.success) {
     messages.splice(0, messages.length, ...res.data.map(item => ({
       id: item.id,
-      placement: item.role === 'user' ? 'end' :'start',
+      placement: item.role === 'user' ? ('end' as const) : ('start' as const),
       avatar: item.role === 'user' ? avatarUser : avatarAI,
+      shape: 'round' as const,
       loading: false,
-      shape: 'round',
       avatarSize: '32px',
       content: item.content,
 
     })))
-    if (bubbleRef.value) {
+    if (bubbleRef.value&& messages.length>0) {
       bubbleRef.value.scrollBottom()
     }
   }
