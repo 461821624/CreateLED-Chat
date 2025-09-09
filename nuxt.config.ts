@@ -7,6 +7,16 @@ export default defineNuxtConfig({
     port: 3288,
     host: "0.0.0.0",
   },
+  runtimeConfig: {
+    // 当前环境
+    public: {
+      env: import.meta.env.NODE_ENV,
+      REDIRECT_URI:
+        import.meta.env.NODE_ENV === "development"
+          ? process.env.REDIRECT_DEV
+          : process.env.REDIRECT_PROD,
+    },
+  },
   modules: [
     "@nuxt/eslint",
     "@nuxt/image",
@@ -50,7 +60,7 @@ export default defineNuxtConfig({
     //   }
     // },
     // 环境变量键名
-    serviceKey: 'SUPABASE_KEY'
+    serviceKey: "SUPABASE_KEY",
   },
   // 启用服务端渲染
   ssr: true,

@@ -7,6 +7,7 @@ const message = ref('')
 const messageType = ref<'success' | 'error'>('success')
 const emailSent = ref(false)
 // url参数
+const { $config } = useNuxtApp()
 const route = useRoute()
 const query = route.query
 // redirect=/chat/marketing
@@ -54,7 +55,7 @@ const signInWithGoogle = async () => {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `/confirm`,
+        redirectTo: `${$config.public.REDIRECT_URI}/confirm`,
         queryParams: {
           redirect: redirect,
           // 强制重新授权
@@ -76,7 +77,6 @@ const signInWithGoogle = async () => {
     loading.value = false
   }
 }
-const redirectTo = `http://localhost:3288/confirm`
 
 const signInWithGithub = async () => {
   loading.value = true
@@ -84,7 +84,7 @@ const signInWithGithub = async () => {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'github',
       options: {
-        redirectTo: redirectTo,
+        redirectTo: `${$config.public.REDIRECT_URI}/confirm`,
         queryParams: {
           redirect: redirect,
           // 强制重新授权
