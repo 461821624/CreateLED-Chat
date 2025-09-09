@@ -14,6 +14,10 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  currentChatId: {
+    type: String,
+    default: ''
+  },
 })
 const emit = defineEmits(['menu-command', 'conversation-change']);
 const handleMenuCommand = (command: ConversationMenuCommand,
@@ -24,10 +28,15 @@ const conversationsChange = (item: ConversationItem<{ id: string; label: string 
   emit('conversation-change', item);
 }
 const activeConversation =ref('')
-watch(() => props.items, (newVal: ConversationItem<{ id: string; label: string }>[]) => {
-  if (newVal.length) {
-    activeConversation.value = newVal[0]?.id || ''
-  }
+// watch(() => props.items, (newVal: ConversationItem<{ id: string; label: string }>[]) => {
+//   if (newVal.length) {
+//     activeConversation.value = newVal[0]?.id || ''
+//   }
+// })
+watch(() => props.currentChatId, (newVal: string) => {
+  // if (newVal) {
+    activeConversation.value = newVal
+  // }
 })
 
 </script>

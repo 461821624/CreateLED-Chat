@@ -3,19 +3,16 @@
     <!-- 侧边栏 -->
     <div class="sidebar">
       <div class="sidebar-header">
-        <h3 class="sidebar-title">对话历史</h3>
-        <button class="new-chat-btn" @click="startNewChat">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            <path d="M12 5v14m-7-7h14" />
-          </svg>
-          新对话
-        </button>
+        <UButton
+icon="i-lucide-plus" class='w-full' label="新对话" color="primary" variant="outline"
+          @click="startNewChat" />
       </div>
 
       <div class="chat-list">
         <EConversations
-:items="chatHistory" :load-more="loadMoreItems" :is-loading="isLoadingConversations"
-          @menu-command="handleMenuCommand" @conversation-change="conversationsChange" />
+:current-chat-id="currentChatId" :items="chatHistory" :load-more="loadMoreItems"
+          :is-loading="isLoadingConversations" @menu-command="handleMenuCommand"
+          @conversation-change="conversationsChange" />
       </div>
     </div>
 
@@ -44,8 +41,8 @@ icon="i-lucide-paperclip" color="neutral" size="sm" variant="outline"
         </ESender>
       </div>
       <UModal
-v-model:open="showModal" :title="modalContent.key === 'delete' ? '删除聊天？' : '重命名聊天'" :description="modalContent.key === 'delete' ? '这会删除聊天记录' : '请输入新名称'"
-        :ui="{ footer: 'justify-end' }">
+v-model:open="showModal" :title="modalContent.key === 'delete' ? '删除聊天？' : '重命名聊天'"
+        :description="modalContent.key === 'delete' ? '这会删除聊天记录' : '请输入新名称'" :ui="{ footer: 'justify-end' }">
         <template #body>
           <div v-if="modalContent.key === 'delete'">
             <p>这会删除 <span class="font-bold">"{{ modalContent.content.label }}"</span></p>
@@ -67,7 +64,7 @@ v-if="modalContent.key === 'delete'" label="删除" color="error" variant="solid
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, nextTick, reactive } from 'vue'
+import { ref, onMounted, nextTick } from 'vue'
 import EConversations from './EChat/EConversations.vue'
 import ESender from './EChat/ESender.vue'
 
@@ -120,7 +117,7 @@ interface MessageItem {
   }, //对象
   avatarSize: string,
 }
-const messages = reactive<MessageItem[]>([])
+const messages = ref<MessageItem[]>([])
 const isLoadingConversations = ref(false)
 // 分页
 const paginationConversation = ref({
@@ -164,6 +161,11 @@ const deleteChat = async (item: ConversationItem) => {
   
     // 刷新会话列表
     chatHistory.value = chatHistory.value.filter(item => item.id !== item.id)
+    // 如果会话列表为空，清空当前会话ID，并且清空消息列表
+    if (chatHistory.value.length === 0) {
+      currentChatId.value = ''
+      messages.value = []
+    }
   }
   
 }
@@ -219,7 +221,7 @@ const handleSubmitSender = (payload: SubmitResult) => {
   senderLoading.value = true
   
   // 添加用户消息
-  messages.push({
+  messages.value.push({
     id: Date.now().toString(),
     placement: 'end',
     avatar: avatarUser,
@@ -248,12 +250,12 @@ const handleSubmitSender = (payload: SubmitResult) => {
       reasoning: '',
     },
   }
-  messages.push(aiMessage)
+  messages.value.push(aiMessage)
   
 
   
   // 开始流式传输reasoning内容
-  simulateReasoningStream(aiMessageId, payload.text, modelValue.value, currentChatId.value)
+  simulateReasoningStream(payload.text, modelValue.value, aiMessageId,   currentChatId.value)
   
   if(bubbleRef.value) {
     bubbleRef.value.scrollBottom()
@@ -267,7 +269,7 @@ const handleSubmitSender = (payload: SubmitResult) => {
 }
 
 // 模拟reasoning内容的流式传输
-const simulateReasoningStream = async (messageId: string, message: string, platformId: number | undefined, conversationId: string) => {
+const simulateReasoningStream = async (message: string, platformId: number | undefined, messageId: string, conversationId?: string) => {
   try {
     const response = await fetch('/api/ai-request', {
       method: 'POST',
@@ -290,8 +292,8 @@ const simulateReasoningStream = async (messageId: string, message: string, platf
     if (!response.body) {
       throw new Error('ReadableStream not supported')
     }
-    const messageIndex = messages.findIndex(msg => msg.id === messageId)
-    messages[messageIndex].loading = false
+    const messageIndex = messages.value.findIndex(msg => msg.id === messageId)
+    messages.value[messageIndex].loading = false
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
 
@@ -325,7 +327,7 @@ const simulateReasoningStream = async (messageId: string, message: string, platf
         
             
             // 重新查找消息索引，确保数据更新到正确的消息
-            const currentMessageIndex = messages.findIndex(msg => msg.id === messageId)
+            const currentMessageIndex = messages.value.findIndex(msg => msg.id === messageId)
             if (currentMessageIndex === -1) {
               console.warn('消息未找到:', messageId)
               continue
@@ -333,25 +335,33 @@ const simulateReasoningStream = async (messageId: string, message: string, platf
             console.log(data, currentMessageIndex)
             if (type === 'content') {
               // 累积内容数据 - 强制触发响应式更新
-              const currentContent = messages[currentMessageIndex].content.content || ''
-              messages[currentMessageIndex].content.content = currentContent + data
+              const currentContent = messages.value[currentMessageIndex].content.content || ''
+              messages.value[currentMessageIndex].content.content = currentContent + data
               // 强制触发视图更新
-              messages[currentMessageIndex] = { ...messages[currentMessageIndex] }
+              messages.value[currentMessageIndex] = { ...messages.value[currentMessageIndex] }
               
             } else if (type === 'reasoning') {
               // 累积推理数据 - 强制触发响应式更新
-              const currentReasoning = messages[currentMessageIndex].content.reasoning || ''
-              messages[currentMessageIndex].content.reasoning = currentReasoning + data
+              const currentReasoning = messages.value[currentMessageIndex].content.reasoning || ''
+              messages.value[currentMessageIndex].content.reasoning = currentReasoning + data
               // 强制触发视图更新
-              messages[currentMessageIndex] = { ...messages[currentMessageIndex] }
+              messages.value[currentMessageIndex] = { ...messages.value[currentMessageIndex] }
               
             } else if (type === 'title') {
               // 发射标题更新事件给父组件
-              chatHistory.value.forEach(item => {
-                if (item.id === currentChatId.value) {
-                  item.label = data.title
-                }
-              })
+
+
+              // 检查chatHistory中是否已存在相同id的项目
+              const existingIndex = chatHistory.value.findIndex(item => item.id === data.id)
+              if (existingIndex === -1) {
+                // 如果不存在，则添加到数组前面
+                chatHistory.value.unshift({
+                  id: data.id,
+                  label: data.title,
+                  group: getTimeGroup(data.updated_at),
+                })
+              }
+              currentChatId.value = data.id
             }
     
             // 确保DOM更新后再滚动
@@ -371,9 +381,9 @@ const simulateReasoningStream = async (messageId: string, message: string, platf
   } catch (error) {
     console.error('Error fetching reasoning stream:', error)
     // 撤销添加的AI消息
-    const messageIndex = messages.findIndex(msg => msg.id === messageId)
+    const messageIndex = messages.value.findIndex(msg => msg.id === messageId)
     if (messageIndex !== -1) {
-      messages.splice(messageIndex, 1)
+      messages.value.splice(messageIndex, 1)
     }
   } finally {
     // 输入框loading
@@ -389,8 +399,10 @@ const simulateReasoningStream = async (messageId: string, message: string, platf
 
 
 const startNewChat = () => {
-  messages.splice(0, messages.length)
-  currentChatId.value = Date.now().toString()
+  messages.value = []
+  // chatHistory.value = []
+  currentChatId.value = ''
+  // currentChatId.value = Date.now().toString()
 }
 
 
@@ -436,7 +448,7 @@ const getCurrentChatMessages = async (conversation_id:string) => {
     method: 'GET',
   })
   if (res.success) {
-    messages.splice(0, messages.length, ...res.data.map(item => ({
+    messages.value.splice(0, messages.value.length, ...res.data.map(item => ({
       id: item.id,
       placement: item.role === 'user' ? ('end' as const) : ('start' as const),
       avatar: item.role === 'user' ? avatarUser : avatarAI,
@@ -446,7 +458,7 @@ const getCurrentChatMessages = async (conversation_id:string) => {
       content: item.content,
 
     })))
-    if (bubbleRef.value&& messages.length>0) {
+    if (bubbleRef.value&& messages.value.length>0) {
       bubbleRef.value.scrollBottom()
     }
   }

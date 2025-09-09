@@ -1,15 +1,23 @@
-import { serverSupabaseClient } from "#supabase/server"
+import { serverSupabaseClient, serverSupabaseUser } from "#supabase/server"
 
 export default defineEventHandler(async (event) => {
   try {
     const supabase = await serverSupabaseClient(event)
     const query = getQuery(event)
     const { limit = 20, offset = 0 } = query
-
-    // 构建查询
+    const user = await serverSupabaseUser(event)
+    if (!user) {
+      throw createError({
+        statusCode: 401,
+        statusMessage: "用户未登录或会话已过期",
+      })
+    }
+    console.log('当前用户:', user)
+    // 构建查询 - 只返回当前用户的会话
     let queryBuilder = supabase
       .from("conversations")
       .select("*")
+      .eq("owner", user.id)
       .order("updated_at", { ascending: false })
 
     // 添加分页

@@ -1,8 +1,15 @@
-import { serverSupabaseClient } from "#supabase/server"
+import { serverSupabaseClient, serverSupabaseUser } from "#supabase/server"
 
 export default defineEventHandler(async (event) => {
   try {
     const supabase = await serverSupabaseClient(event)
+    const user = await serverSupabaseUser(event)
+    if (!user) {
+      throw createError({
+        statusCode: 401,
+        statusMessage: "用户未登录或会话已过期",
+      })
+    }
     const query = getQuery(event)
     const { conversation_id, limit = 50, offset = 0 } = query
 
@@ -13,11 +20,12 @@ export default defineEventHandler(async (event) => {
       })
     }
 
-    // 验证会话是否存在
+    // 验证会话是否存在且属于当前用户
     const { data: conversation, error: convError } = await supabase
       .from("conversations")
-      .select("id")
+      .select("id, owner")
       .eq("id", conversation_id)
+      .eq("owner", user.id)
       .single()
 
     if (convError || !conversation) {

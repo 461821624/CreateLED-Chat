@@ -1,14 +1,22 @@
-import { serverSupabaseClient } from "#supabase/server"
+import { serverSupabaseClient, serverSupabaseUser } from "#supabase/server"
 
 export default defineEventHandler(async (event) => {
   try {
     const supabase = await serverSupabaseClient(event)
+    const user = await serverSupabaseUser(event)
+    if (!user) {
+      throw createError({
+        statusCode: 401,
+        statusMessage: "用户未登录或会话已过期",
+      })
+    }
     const query = getQuery(event)
     const { id } = query
     const { data, error } = await supabase
       .from("conversations")
       .delete()
       .eq("id", id as string)
+      .eq("owner", user.id)
     // 并且删除关联的messages
     await supabase
       .from("messages")

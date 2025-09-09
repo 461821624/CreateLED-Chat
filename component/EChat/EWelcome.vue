@@ -21,7 +21,7 @@ defineProps({
 </script>
 
 <template>
-  <div style="display: flex; flex-direction: column; gap: 12px">
+  <div style="display: flex; flex-direction: column; gap: 12px;padding: 20px;">
   
     <Welcome
       :icon="welcomeIcon"
@@ -32,4 +32,6 @@ defineProps({
   </div>
 </template>
 
-<style scoped lang="less"></style>
+<style scoped lang="less">
+
+</style>

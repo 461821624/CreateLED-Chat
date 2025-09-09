@@ -1,4 +1,4 @@
-import { serverSupabaseClient } from "#supabase/server"
+import { serverSupabaseClient, serverSupabaseUser } from "#supabase/server"
 import OpenAI from "openai"
 
 // AI 平台配置类型定义
@@ -33,26 +33,37 @@ interface MessageRecord {
 }
 
 // 会话更新类型定义
-interface ConversationUpdate {
+interface Conversation {
+  id: string
   title: string
+  owner: string
   updated_at: string
+  created_at: string
 }
 
 export default defineEventHandler(async (event) => {
   try {
     const body = await readBody(event)
-    const {messageId, message, platformId, conversationId } = body
+    const { messageId, message, platformId, conversationId } = body
 
-    if (!messageId || !message || !platformId || !conversationId) {
+    if (!messageId || !message || !platformId) {
       throw createError({
         statusCode: 400,
-        statusMessage:
-          "messageId,Message, platformId and conversationId are required",
+        statusMessage: "messageId,Message and platformId are required",
       })
     }
-
     // 获取 AI 平台配置
     const supabase = await serverSupabaseClient(event)
+    
+    // 获取当前用户（必需）
+    const user = await serverSupabaseUser(event)
+    if (!user) {
+      throw createError({
+        statusCode: 401,
+        statusMessage: "用户未登录或会话已过期",
+      })
+    }
+    console.table(user)
     const { data: platform, error } = await supabase
       .from("ai_platforms")
       .select("*")
@@ -67,16 +78,18 @@ export default defineEventHandler(async (event) => {
 
     // 类型断言确保 platform 具有正确的类型
     const aiPlatform = platform as AIPlatform
+    // 没有conversationId， 创建一个新的会话
+
     // ----- 首次对话生成标题 -----
-    const { count: messageCount } = await supabase
-      .from("messages")
-      .select("id", { count: "exact", head: true })
-      .eq("conversation_id", conversationId)
+    // const { count: messageCount } = await supabase
+    //   .from("messages")
+    //   .select("id", { count: "exact", head: true })
+    //   .eq("conversation_id", conversationId)
 
     // 用于存储controller引用，以便在标题生成后发送事件
-    let updateTitle: string | null = null
-
-    if (messageCount === 0) {
+    let updateTitle: Conversation | null = null
+    let newConversationId: string | null = null
+    if (!conversationId) {
       // 异步生成标题，不阻塞流式返回
       ;(async () => {
         try {
@@ -98,16 +111,29 @@ export default defineEventHandler(async (event) => {
           })
           const title =
             titleResp.choices[0]?.message?.content?.trim() || "新对话"
-          const now = new Date().toISOString()
-          // 更新 conversations 表
-          const updateData = { title, updated_at: now }
-          await supabase
-            .from("conversations")
-            .update(updateData)
-            .eq("id", conversationId)
-
-          updateTitle = title
-          console.log(updateTitle)
+          // 插入新会话
+          const { data: conversation, error: conversationError } =
+            await supabase
+              .from("conversations")
+              .insert({
+                title: title,
+                owner: user?.id,
+              })
+              .select()
+              .single()
+          if (conversationError) {
+            throw conversationError
+          }
+          newConversationId = conversation?.id || ""
+          updateTitle = conversation
+          console.log('生成会话')
+          console.table({
+            '标题': updateTitle.title,
+            'ID': updateTitle.id,
+            '归属ID': updateTitle?.owner,
+            '创建时间': updateTitle.created_at,
+            '更新时间': updateTitle.updated_at,
+          })
           // 标题更新已完成，不再通过流式发送
         } catch (err) {
           console.error("标题生成失败:", err)
@@ -128,41 +154,44 @@ export default defineEventHandler(async (event) => {
 
     // 获取当前会话的历史消息
     let messages: Array<{ role: "user" | "assistant"; content: string }> = []
-    try {
-      const { data: historyMessages, error: historyError } = await supabase
-        .from("messages")
-        .select("role, content")
-        .eq("conversation_id", conversationId)
-        .order("created_at", { ascending: true })
+    if(conversationId) {
+      try {
+        const { data: historyMessages, error: historyError } = await supabase
+          .from("messages")
+          .select("role, content")
+          .eq("conversation_id", conversationId)
+          .order("created_at", { ascending: true })
 
-      if (historyError) {
-        console.error("获取历史消息失败:", historyError)
-      } else if (historyMessages && historyMessages.length > 0) {
-        // 将历史消息转换为OpenAI API格式
-        messages = historyMessages.map((msg: any) => {
-          let content = ""
-          try {
-            const parsedContent = JSON.parse(msg.content)
-            // 处理用户消息
-            if (msg.role === "user") {
-              content = parsedContent.content || msg.content
-            } else {
-              // 处理AI回复，合并content和reasoning
-              const aiContent = parsedContent.content || ""
-              content = aiContent
+        if (historyError) {
+          console.error("获取历史消息失败:", historyError)
+        } else if (historyMessages && historyMessages.length > 0) {
+          // 将历史消息转换为OpenAI API格式
+          messages = historyMessages.map((msg: any) => {
+            let content = ""
+            try {
+              const parsedContent = JSON.parse(msg.content)
+              // 处理用户消息
+              if (msg.role === "user") {
+                content = parsedContent.content || msg.content
+              } else {
+                // 处理AI回复，合并content和reasoning
+                const aiContent = parsedContent.content || ""
+                content = aiContent
+              }
+            } catch {
+              // 如果解析失败，直接使用原始内容
+              content = msg.content
             }
-          } catch {
-            // 如果解析失败，直接使用原始内容
-            content = msg.content
-          }
-          return {
-            role: msg.role as "user" | "assistant",
-            content: content,
-          }
-        })
+            return {
+              role: msg.role as "user" | "assistant",
+              content: content,
+            }
+          })
+        }
+      } catch (error) {
+        console.error("获取历史消息时发生错误:", error)
       }
-    } catch (error) {
-      console.error("获取历史消息时发生错误:", error)
+  
     }
 
     // 添加当前用户消息到消息数组末尾
@@ -194,14 +223,7 @@ export default defineEventHandler(async (event) => {
         // 保存controller引用，用于标题更新事件
         try {
           for await (const chunk of stream) {
-            console.log(chunk)
             chunk_id = chunk.id
-            // console.log(chunk.choices[0])
-            // console.log(chunk.choices[0].delta)
-            // { index: 0, // 索引
-            //   delta: { content: '', reasoning_content: null }, // 增量内容
-            //   logprobs: null, // 日志概率
-            //   finish_reason: 'stop' } // 完成原因
             const delta = chunk.choices[0]?.delta as ExtendedDelta
             const content = delta?.content || ""
             const reasoning_content = delta?.reasoning_content
@@ -228,7 +250,7 @@ export default defineEventHandler(async (event) => {
               const titleData =
                 JSON.stringify({
                   type: "title",
-                  data: { title: updateTitle, conversationId: conversationId },
+                  data: updateTitle,
                 }) + "\n"
               controller.enqueue(encoder.encode(titleData))
             }
@@ -250,7 +272,7 @@ export default defineEventHandler(async (event) => {
             // 保存用户消息
             const userMessage: MessageRecord = {
               id: generateId(),
-              conversation_id: conversationId,
+              conversation_id: conversationId || newConversationId,
               role: "user",
               content: JSON.stringify({ content: message }),
               metadata: { platform_id: platformId },
@@ -269,8 +291,8 @@ export default defineEventHandler(async (event) => {
             }
             // 保存AI回复
             const assistantMessage: MessageRecord = {
-              id: messageId|| chunk_id ,
-              conversation_id: conversationId,
+              id: messageId || chunk_id,
+              conversation_id: conversationId || newConversationId,
               role: "assistant",
               content: JSON.stringify(messagesObj),
               metadata: {
@@ -285,7 +307,18 @@ export default defineEventHandler(async (event) => {
             }
 
             // 批量插入消息记录
-            const messagesToInsert: MessageRecord[] = [userMessage, assistantMessage]
+            const messagesToInsert: MessageRecord[] = [
+              userMessage,
+              assistantMessage,
+            ]
+            console.table({
+              '用户消息': '-',
+              ...userMessage,
+            })
+            console.table({
+              'AI回复': '-',
+              ...assistantMessage,
+            })
             const { error: insertError } = await supabase
               .from("messages")
               .insert(messagesToInsert)
